@@ -19,6 +19,8 @@
 #ifndef OPM_CUISTL_VECTOR_OPERATIONS_HPP
 #define OPM_CUISTL_VECTOR_OPERATIONS_HPP
 
+#include <opm/simulators/linalg/gpuistl/GpuView.hpp>
+
 #include <cstddef>
 #include <cublas_v2.h>
 
@@ -27,29 +29,26 @@ namespace Opm::gpuistl::detail
 
 /**
  * @brief setVectorValue sets every element of deviceData to value
- * @param deviceData pointer to GPU memory
- * @param numberOfElements number of elements to set to value
+ * @param deviceData view of the GPU memory to set
  * @param value the value to use
  */
 template <class T>
-void setVectorValue(T* deviceData, size_t numberOfElements, const T& value);
+void setVectorValue(GpuView<T> deviceData, const T& value);
 
 /**
  * @brief setZeroAtIndexSet sets deviceData to zero in the indices of contained in indices
  * @param deviceData the data to operate on (device memory)
- * @param numberOfElements number of indices
  * @param indices the indices to use (device memory)
  */
 template <class T>
-void setZeroAtIndexSet(T* deviceData, size_t numberOfElements, const int* indices);
+void setZeroAtIndexSet(GpuView<T> deviceData, GpuView<const int> indices);
 
 /**
  * @brief innerProductAtIndices computes the inner product between deviceA[indices] and deviceB[indices]
  * @param cublasHandle a valid (initialized) cublas handle
  * @param deviceA data A (device memory)
  * @param deviceB data B (device memory)
- * @param buffer a buffer with number of elements equal to numberOfElements (device memory)
- * @param numberOfElements number of indices
+ * @param buffer a buffer with at least as many elements as indices (device memory)
  * @param indices the indices to compute the inner product over (device memory)
  * @return the result of the inner product
  *
@@ -57,33 +56,50 @@ void setZeroAtIndexSet(T* deviceData, size_t numberOfElements, const int* indice
  * of those projected vectors.
  */
 template <class T>
-T innerProductAtIndices(cublasHandle_t cublasHandle, const T* deviceA, const T* deviceB, T* buffer, size_t numberOfElements, const int* indices);
+T innerProductAtIndices(cublasHandle_t cublasHandle,
+                        GpuView<const T> deviceA,
+                        GpuView<const T> deviceB,
+                        GpuView<T> buffer,
+                        GpuView<const int> indices);
 
+/**
+ * @brief prepareSendBuf gathers deviceA[indices] into buffer
+ * @param deviceA the data to gather from (device memory)
+ * @param[out] buffer the buffer to gather into, with at least as many elements as indices (device memory)
+ * @param indices the indices to gather (device memory)
+ */
 template <class T>
-void prepareSendBuf(const T* deviceA, T* buffer, size_t numberOfElements, const int* indices);
+void prepareSendBuf(GpuView<const T> deviceA, GpuView<T> buffer, GpuView<const int> indices);
+
+/**
+ * @brief syncFromRecvBuf scatters buffer into deviceA[indices]
+ * @param[out] deviceA the data to scatter into (device memory)
+ * @param buffer the buffer to scatter from, with at least as many elements as indices (device memory)
+ * @param indices the indices to scatter to (device memory)
+ */
 template <class T>
-void syncFromRecvBuf(T* deviceA, T* buffer, size_t numberOfElements, const int* indices);
+void syncFromRecvBuf(GpuView<T> deviceA, GpuView<const T> buffer, GpuView<const int> indices);
 
 /**
  * @brief Compue the weighted matrix vector product where the matrix is diagonal, the diagonal is a vector, meaning we
  * compute the Hadamard product.
- * @param squareBlockVector A GpuVector whose elements are NxN matrix blocks
- * @param numberOfRows The number of rows in the vector
+ * @param squareBlockVector A view of a vector whose elements are NxN matrix blocks
  * @param blocksize The sidelength of the square block elements in the vector
  * @param relaxationFactor Relaxation factor to use
- * @param srcVec A pointer to the data of the GpuVector we multiply the blockvector with
- * @param[out] dstVec A pointer to the data of the GpuVector we store the result in
+ * @param srcVec A view of the vector we multiply the blockvector with
+ * @param[out] dstVec A view of the vector we store the result in
+ *
+ * The number of rows is deduced from srcVec.size() / blocksize.
  *
  * @note This is implemented as a faster way to multiply a diagonal matrix with a blockvector. We need only store the
  * diagonal of the matrix and use this product.
  */
 template <class T>
-void weightedDiagMV(const T* squareBlockVector,
-                    const size_t numberOfRows,
+void weightedDiagMV(GpuView<const T> squareBlockVector,
                     const size_t blocksize,
                     T relaxationFactor,
-                    const T* srcVec,
-                    T* dstVec);
+                    GpuView<const T> srcVec,
+                    GpuView<T> dstVec);
 
 } // namespace Opm::gpuistl::detail
 

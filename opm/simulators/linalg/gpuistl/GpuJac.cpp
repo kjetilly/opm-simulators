@@ -29,6 +29,7 @@
 #include <opm/simulators/linalg/matrixblock.hh>
 
 #include <stdexcept>
+#include <utility>
 
 #include <fmt/format.h>
 
@@ -61,8 +62,11 @@ GpuJac<M, X, Y, l>::apply(X& v, const Y& d)
 
     // Compute the MV product where the matrix is diagonal and therefore stored as a vector.
     // The product is thus computed as a hadamard product.
-    detail::weightedDiagMV(
-        m_diagInvFlattened.data(), m_matrix.N(), m_matrix.blockSize(), m_relaxationFactor, d.data(), v.data());
+    detail::weightedDiagMV(make_view(std::as_const(m_diagInvFlattened)),
+                           m_matrix.blockSize(),
+                           m_relaxationFactor,
+                           make_view(d),
+                           make_view(v));
 }
 
 template <class M, class X, class Y, int l>

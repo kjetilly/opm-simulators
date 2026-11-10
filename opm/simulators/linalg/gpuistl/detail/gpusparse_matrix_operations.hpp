@@ -22,6 +22,7 @@
 #include <cstddef>
 #include <opm/simulators/linalg/gpuistl/GpuBuffer.hpp>
 #include <opm/simulators/linalg/gpuistl/GpuSparseMatrixWrapper.hpp>
+#include <opm/simulators/linalg/gpuistl/GpuView.hpp>
 #include <opm/simulators/linalg/gpuistl/detail/gpuThreadUtils.hpp>
 #include <cuda.h>
 #include <cuda_runtime.h>
@@ -30,51 +31,46 @@ namespace Opm::gpuistl::detail
 
 /**
  * @brief Reorders the elements of a matrix by copying them from one matrix to another using a permutation list
- * @param srcMatrix The source matrix we will copy data from
- * @param srcRowIndices Pointer to vector on GPU containing row indices for the source matrix compliant wiht bsr format
- * @param [out] dstMatrix The destination matrix that we copy data to
- * @param dstRowIndices Pointer to vector on GPU containing riw indices for the destination matrix compliant wiht bsr
- * format
- * @param naturalToReordered Permuation list that converts indices in the src matrix to the indices in the dst matrix
- * @param numberOfRows The number of rows in the matrices
+ * @param srcMatrix The non-zero values of the source matrix we will copy data from
+ * @param srcRowIndices Row indices for the source matrix compliant with bsr format
+ * @param [out] dstMatrix The non-zero values of the destination matrix that we copy data to
+ * @param dstRowIndices Row indices for the destination matrix compliant with bsr format
+ * @param naturalToReordered Permuation list that converts indices in the src matrix to the indices in the dst matrix.
+ *                           Its size determines the number of rows in the matrices.
  * @param threadBlockSize Block size for threads
  */
 template <class T, int blocksize>
-void copyMatDataToReordered(const T* srcMatrix,
-                            const int* srcRowIndices,
-                            T* dstMatrix,
-                            int* dstRowIndices,
-                            int* naturalToReordered,
-                            size_t numberOfRows,
+void copyMatDataToReordered(GpuView<const T> srcMatrix,
+                            GpuView<const int> srcRowIndices,
+                            GpuView<T> dstMatrix,
+                            GpuView<const int> dstRowIndices,
+                            GpuView<const int> naturalToReordered,
                             int threadBlockSize);
 
 /**
  * @brief Reorders the elements of a matrix by copying them from one matrix to a split matrix using a permutation list
- * @param srcMatrix The source matrix we will copy data from
- * @param srcRowIndices Pointer to vector on GPU containing row indices for the source matrix compliant with bsr format
- * @param srcColumnIndices Pointer to vector on GPU containing column indices for the source matrix compliant with bsr format
+ * @param srcMatrix The non-zero values of the source matrix we will copy data from
+ * @param srcRowIndices Row indices for the source matrix compliant with bsr format
+ * @param srcColumnIndices Column indices for the source matrix compliant with bsr format
  * @param [out] dstLowerMatrix The destination of entries that originates from the strictly lower triangular matrix
- * @param dstLowerRowIndices Pointer to vector on GPU containing rww indices for the destination lower matrix compliant wiht
- * bsr format
+ * @param dstLowerRowIndices Row indices for the destination lower matrix compliant with bsr format
  * @param [out] dstUpperMatrix The destination of entries that originates from the strictly upper triangular matrix
- * @param dstUpperRowIndices Pointer to vector on GPU containing riw indices for the destination upper matrix compliant wiht
- * bsr format
+ * @param dstUpperRowIndices Row indices for the destination upper matrix compliant with bsr format
  * @param [out] dstDiag The destination buffer for the diagonal part of the matrix
- * @param naturalToReordered Permuation list that converts indices in the src matrix to the indices in the dst matrix
- * @param numberOfRows The number of rows in the matrices
+ * @param naturalToReordered Permuation list that converts indices in the src matrix to the indices in the dst matrix.
+ *                           Its size determines the number of rows in the matrices.
  * @param threadBlockSize Block size for threads
  */
 template <class T, int blocksize>
-void copyMatDataToReorderedSplit(const T* srcMatrix,
-                                 const int* srcRowIndices,
-                                 const int* srcColumnIndices,
-                                 T* dstLowerMatrix,
-                                 int* dstLowerRowIndices,
-                                 T* dstUpperMatrix,
-                                 int* dstUpperRowIndices,
-                                 T* dstDiag,
-                                 int* naturalToReordered,
-                                 size_t numberOfRows,
+void copyMatDataToReorderedSplit(GpuView<const T> srcMatrix,
+                                 GpuView<const int> srcRowIndices,
+                                 GpuView<const int> srcColumnIndices,
+                                 GpuView<T> dstLowerMatrix,
+                                 GpuView<const int> dstLowerRowIndices,
+                                 GpuView<T> dstUpperMatrix,
+                                 GpuView<const int> dstUpperRowIndices,
+                                 GpuView<T> dstDiag,
+                                 GpuView<const int> naturalToReordered,
                                  int threadBlockSize);
 
 /**

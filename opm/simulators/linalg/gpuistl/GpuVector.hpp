@@ -515,6 +515,24 @@ private:
     static size_t checkedSize(size_t size);
 };
 
+/**
+ * @brief Creates a mutable view of all the elements of \p vector.
+ */
+template <class T>
+[[nodiscard]] GpuView<T> make_view(GpuVector<T>& vector)
+{
+    return GpuView<T>(vector.data(), vector.dim());
+}
+
+/**
+ * @brief Creates a read-only view of all the elements of \p vector.
+ */
+template <class T>
+[[nodiscard]] GpuView<const T> make_view(const GpuVector<T>& vector)
+{
+    return GpuView<const T>(vector.data(), vector.dim());
+}
+
 } // namespace Opm::gpuistl
 
 // ADL bridge: convert GPU vector to Dune BlockVector and delegate to Dune's writer

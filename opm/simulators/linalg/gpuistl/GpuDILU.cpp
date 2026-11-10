@@ -376,24 +376,22 @@ GpuDILU<M, X, Y, l>::reorderAndSplitMatrix(int moveThreadBlockSize)
 {
     if (m_splitMatrix) {
         detail::copyMatDataToReorderedSplit<field_type, blocksize_>(
-            m_gpuMatrix.getNonZeroValues().data(),
-            m_gpuMatrix.getRowIndices().data(),
-            m_gpuMatrix.getColumnIndices().data(),
-            m_gpuMatrixReorderedLower->getNonZeroValues().data(),
-            m_gpuMatrixReorderedLower->getRowIndices().data(),
-            m_gpuMatrixReorderedUpper->getNonZeroValues().data(),
-            m_gpuMatrixReorderedUpper->getRowIndices().data(),
-            m_gpuMatrixReorderedDiag->data(),
-            m_gpuNaturalToReorder.data(),
-            m_gpuMatrixReorderedLower->N(),
+            make_view(m_gpuMatrix.getNonZeroValues()),
+            make_view(m_gpuMatrix.getRowIndices()),
+            make_view(m_gpuMatrix.getColumnIndices()),
+            make_view(m_gpuMatrixReorderedLower->getNonZeroValues()),
+            make_view(m_gpuMatrixReorderedLower->getRowIndices()),
+            make_view(m_gpuMatrixReorderedUpper->getNonZeroValues()),
+            make_view(m_gpuMatrixReorderedUpper->getRowIndices()),
+            make_view(*m_gpuMatrixReorderedDiag),
+            make_view(m_gpuNaturalToReorder),
             moveThreadBlockSize);
     } else {
-        detail::copyMatDataToReordered<field_type, blocksize_>(m_gpuMatrix.getNonZeroValues().data(),
-                                                               m_gpuMatrix.getRowIndices().data(),
-                                                               m_gpuMatrixReordered->getNonZeroValues().data(),
-                                                               m_gpuMatrixReordered->getRowIndices().data(),
-                                                               m_gpuNaturalToReorder.data(),
-                                                               m_gpuMatrixReordered->N(),
+        detail::copyMatDataToReordered<field_type, blocksize_>(make_view(m_gpuMatrix.getNonZeroValues()),
+                                                               make_view(m_gpuMatrix.getRowIndices()),
+                                                               make_view(m_gpuMatrixReordered->getNonZeroValues()),
+                                                               make_view(m_gpuMatrixReordered->getRowIndices()),
+                                                               make_view(m_gpuNaturalToReorder),
                                                                moveThreadBlockSize);
     }
 }
