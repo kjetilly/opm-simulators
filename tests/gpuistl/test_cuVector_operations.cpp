@@ -28,6 +28,9 @@
 #include <opm/simulators/linalg/gpuistl/detail/gpusparse_matrix_operations.hpp>
 #include <opm/simulators/linalg/gpuistl/detail/vector_operations.hpp>
 
+#include <stdexcept>
+#include <utility>
+
 using NumericTypes = boost::mpl::list<double, float>;
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(ElementWiseMultiplicationOf3By3BlockVectorAndVectorVector, T, NumericTypes)
@@ -40,7 +43,6 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(ElementWiseMultiplicationOf3By3BlockVectorAndVecto
     */
 
     const size_t blocksize = 3;
-    const size_t N = 1;
     const T weight = 1.0;
 
     std::vector<T> hostBlockVector({1.0, 2.0, 3.0, 5.0, 2.0, 3.0, 2.0, 1.0, 2.0});
@@ -50,8 +52,11 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(ElementWiseMultiplicationOf3By3BlockVectorAndVecto
     Opm::gpuistl::GpuVector<T> deviceVecVector(hostVecVector);
     Opm::gpuistl::GpuVector<T> deviceDstVector(hostDstVector);
 
-    Opm::gpuistl::detail::weightedDiagMV(
-        deviceBlockVector.data(), N, blocksize, weight, deviceVecVector.data(), deviceDstVector.data());
+    Opm::gpuistl::detail::weightedDiagMV(Opm::gpuistl::make_view(std::as_const(deviceBlockVector)),
+                                         blocksize,
+                                         weight,
+                                         Opm::gpuistl::make_view(std::as_const(deviceVecVector)),
+                                         Opm::gpuistl::make_view(deviceDstVector));
 
     std::vector<T> expectedVec {10.0, 22.0, 10.0};
     std::vector<T> computedVec = deviceDstVector.asStdVector();
@@ -74,7 +79,6 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(ElementWiseMultiplicationOf2By2BlockVectorAndVecto
     */
 
     const size_t blocksize = 2;
-    const size_t N = 2;
     const T weight = 0.5;
 
     std::vector<T> hostBlockVector({1.0, 2.0, 3.0, 4.0, 4.0, 3.0, 2.0, 1.0});
@@ -84,8 +88,11 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(ElementWiseMultiplicationOf2By2BlockVectorAndVecto
     Opm::gpuistl::GpuVector<T> deviceVecVector(hostVecVector);
     Opm::gpuistl::GpuVector<T> deviceDstVector(hostDstVector);
 
-    Opm::gpuistl::detail::weightedDiagMV(
-        deviceBlockVector.data(), N, blocksize, weight, deviceVecVector.data(), deviceDstVector.data());
+    Opm::gpuistl::detail::weightedDiagMV(Opm::gpuistl::make_view(std::as_const(deviceBlockVector)),
+                                         blocksize,
+                                         weight,
+                                         Opm::gpuistl::make_view(std::as_const(deviceVecVector)),
+                                         Opm::gpuistl::make_view(deviceDstVector));
 
     std::vector<T> expectedVec {3.5, 7.5, 10.0, 4.0};
     std::vector<T> computedVec = deviceDstVector.asStdVector();
@@ -94,4 +101,37 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(ElementWiseMultiplicationOf2By2BlockVectorAndVecto
     for (size_t i = 0; i < expectedVec.size(); i++) {
         BOOST_CHECK_CLOSE(expectedVec[i], computedVec[i], 1e-7);
     }
+}
+
+BOOST_AUTO_TEST_CASE_TEMPLATE(WeightedDiagMVThrowsOnMismatchedSizes, T, NumericTypes)
+{
+    const size_t blocksize = 2;
+    const T weight = 1.0;
+
+    Opm::gpuistl::GpuVector<T> deviceBlockVector(std::vector<T>(2 * blocksize * blocksize, 1.0));
+    Opm::gpuistl::GpuVector<T> deviceVecVector(std::vector<T>(2 * blocksize, 1.0));
+    Opm::gpuistl::GpuVector<T> deviceDstVectorTooSmall(std::vector<T>(blocksize, 0.0));
+    Opm::gpuistl::GpuVector<T> deviceDstVector(std::vector<T>(2 * blocksize, 0.0));
+    Opm::gpuistl::GpuVector<T> deviceBlockVectorTooSmall(std::vector<T>(blocksize * blocksize, 1.0));
+    Opm::gpuistl::GpuVector<T> deviceVecVectorNotMultipleOfBlocksize(std::vector<T>(2 * blocksize + 1, 1.0));
+
+    const auto blockView = Opm::gpuistl::make_view(std::as_const(deviceBlockVector));
+    const auto vecView = Opm::gpuistl::make_view(std::as_const(deviceVecVector));
+
+    BOOST_CHECK_THROW(Opm::gpuistl::detail::weightedDiagMV(
+                          blockView, blocksize, weight, vecView, Opm::gpuistl::make_view(deviceDstVectorTooSmall)),
+                      std::invalid_argument);
+    BOOST_CHECK_THROW(Opm::gpuistl::detail::weightedDiagMV(Opm::gpuistl::make_view(std::as_const(deviceBlockVectorTooSmall)),
+                                                           blocksize,
+                                                           weight,
+                                                           vecView,
+                                                           Opm::gpuistl::make_view(deviceDstVector)),
+                      std::invalid_argument);
+    BOOST_CHECK_THROW(
+        Opm::gpuistl::detail::weightedDiagMV(blockView,
+                                             blocksize,
+                                             weight,
+                                             Opm::gpuistl::make_view(std::as_const(deviceVecVectorNotMultipleOfBlocksize)),
+                                             Opm::gpuistl::make_view(deviceDstVector)),
+        std::invalid_argument);
 }

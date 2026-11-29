@@ -1,0 +1,48 @@
+# Copyright TODO ADD YEAR AND NAME OF AUTHOR
+#
+# This file is part of the Open Porous Media project (OPM).
+#
+# OPM is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# OPM is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with OPM.  If not, see <http://www.gnu.org/licenses/>.
+
+# Package configuration for the standalone gpuistl library.
+#
+# Provides the imported target opm::gpuistl. Linking against it defines
+# HAVE_CUDA=1, GPUISTL_STANDALONE=1 and (for HIP builds) USE_HIP=1.
+
+include(CMakeFindDependencyMacro)
+
+set(opm-gpuistl_USE_HIP @CONVERT_CUDA_TO_HIP@)
+set(opm-gpuistl_HAVE_MPI @MPI_FOUND@)
+
+if(NOT TARGET opmcommon)
+  find_dependency(opm-common)
+endif()
+if(NOT TARGET Dune::ISTL)
+  find_dependency(dune-istl)
+endif()
+find_dependency(Boost)
+if(opm-gpuistl_HAVE_MPI)
+  find_dependency(MPI COMPONENTS CXX)
+endif()
+if(opm-gpuistl_USE_HIP)
+  find_dependency(hip)
+  find_dependency(hipsparse)
+  find_dependency(hipblas)
+else()
+  find_dependency(CUDAToolkit)
+endif()
+
+if(NOT TARGET opm::gpuistl)
+  include("${CMAKE_CURRENT_LIST_DIR}/opm-gpuistl-targets.cmake")
+endif()

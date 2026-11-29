@@ -27,6 +27,7 @@
 #include <opm/simulators/linalg/gpuistl/detail/safe_conversion.hpp>
 
 #include <stdexcept>
+#include <type_traits>
 #include <vector>
 
 #include <fmt/format.h>
@@ -99,6 +100,19 @@ public:
      */
     GpuView(T* dataOnHost, size_t numberOfElements)
         : m_dataPtr(dataOnHost), m_numberOfElements(numberOfElements)
+    {
+    }
+
+    /**
+     * @brief Implicit conversion from a view of mutable data to a view of const data,
+     * analogous to the conversion from T* to const T*.
+     *
+     * @param other the mutable view to create a read-only view of
+     */
+    template <class U>
+        requires std::is_same_v<T, const U>
+    __host__ __device__ GpuView(GpuView<U> other) // NOLINT(google-explicit-constructor)
+        : m_dataPtr(other.data()), m_numberOfElements(other.size())
     {
     }
 

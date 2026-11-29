@@ -35,6 +35,7 @@ option(USE_HYPRE "Use the Hypre library for linear solvers?" OFF)
 set(OPM_COMPILE_COMPONENTS "2;3;4;5;6;7;8;9;10" CACHE STRING "The components to compile support for")
 option(USE_OPENCL "Enable OpenCL support?" ON)
 option(USE_DEV_SIMULATOR_IN_TESTS "Use the development simulator binaries in tests?" OFF)
+option(GPUISTL_STANDALONE "Build only the GPU linear algebra library" OFF)
 
 # Wrapper for opm_add_target_options that also adds
 # compile definitions and target links from the library
@@ -542,6 +543,7 @@ macro(opm-simulators_tests_hook)
                  gpuTabulatedFunctions
                  GpuVector
                  GpuView
+                 gpuistl_impl_instantiation
                  HypreInterfaceGPU
                  HyprePreconditionerGPU
                  MiniMatrix
@@ -1179,6 +1181,12 @@ if(opm-common_DIR AND NOT IS_DIRECTORY ${opm-common_DIR})
 endif()
 
 find_package(opm-common REQUIRED)
+
+# Build only the gpuistl library, see gpuistlStandalone.cmake
+if(GPUISTL_STANDALONE)
+  include(${CMAKE_CURRENT_SOURCE_DIR}/gpuistlStandalone.cmake)
+  return()
+endif()
 
 # project information is in dune.module. Read this file and set variables.
 # we cannot generate dune.module since it is read by dunecontrol before

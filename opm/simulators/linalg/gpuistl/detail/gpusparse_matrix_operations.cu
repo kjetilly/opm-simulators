@@ -23,13 +23,29 @@
 #include <opm/simulators/linalg/gpuistl/detail/gpuThreadUtils.hpp>
 #include <opm/simulators/linalg/gpuistl/MiniMatrix.hpp>
 
+#include <format>
+#include <stdexcept>
+#include <string_view>
+
 namespace Opm::gpuistl::detail
 {
 namespace
 {
+    /// Throws if \p rowIndices does not have the numberOfRows + 1 entries required by the bsr format.
+    void assertIsRowIndexArray(const GpuView<const int>& rowIndices, size_t numberOfRows, std::string_view name)
+    {
+        if (rowIndices.size() != numberOfRows + 1) {
+            OPM_THROW(std::invalid_argument,
+                      std::format("{} has {} elements, expected {} (number of rows + 1).",
+                                  name,
+                                  rowIndices.size(),
+                                  numberOfRows + 1));
+        }
+    }
+
     template <class T, int blocksize>
     __global__ void cuMoveDataToReordered(
-        const T* srcMatrix, const int* srcRowIndices, T* dstMatrix, int* dstRowIndices, int* indexConversion, size_t numberOfRows)
+        const T* srcMatrix, const int* srcRowIndices, T* dstMatrix, const int* dstRowIndices, const int* indexConversion, size_t numberOfRows)
     {
         const auto srcRow = blockDim.x * blockIdx.x + threadIdx.x;
         if (srcRow < numberOfRows) {
@@ -54,11 +70,11 @@ namespace
                                                const int* srcRowIndices,
                                                const int* srcColumnIndices,
                                                T* dstLowerMatrix,
-                                               int* dstLowerRowIndices,
+                                               const int* dstLowerRowIndices,
                                                T* dstUpperMatrix,
-                                               int* dstUpperRowIndices,
+                                               const int* dstUpperRowIndices,
                                                T* dstDiag,
-                                               int* naturalToReordered,
+                                               const int* naturalToReordered,
                                                size_t numberOfRows)
     {
         const auto srcRow = blockDim.x * blockIdx.x + threadIdx.x;
@@ -122,53 +138,74 @@ namespace
 
 template <class T, int blocksize>
 void
-copyMatDataToReordered(const T* srcMatrix,
-                       const int* srcRowIndices,
-                       T* dstMatrix,
-                       int* dstRowIndices,
-                       int* naturalToReordered,
-                       size_t numberOfRows,
+copyMatDataToReordered(GpuView<const T> srcMatrix,
+                       GpuView<const int> srcRowIndices,
+                       GpuView<T> dstMatrix,
+                       GpuView<const int> dstRowIndices,
+                       GpuView<const int> naturalToReordered,
                        int thrBlockSize)
 {
+    const auto numberOfRows = naturalToReordered.size();
+    assertIsRowIndexArray(srcRowIndices, numberOfRows, "srcRowIndices");
+    assertIsRowIndexArray(dstRowIndices, numberOfRows, "dstRowIndices");
+
     int threadBlockSize
         = ::Opm::gpuistl::detail::getCudaRecomendedThreadBlockSize(cuMoveDataToReordered<T, blocksize>, thrBlockSize);
     int nThreadBlocks = ::Opm::gpuistl::detail::getNumberOfBlocks(numberOfRows, threadBlockSize);
-    cuMoveDataToReordered<T, blocksize><<<nThreadBlocks, threadBlockSize>>>(
-        srcMatrix, srcRowIndices, dstMatrix, dstRowIndices, naturalToReordered, numberOfRows);
+    cuMoveDataToReordered<T, blocksize><<<nThreadBlocks, threadBlockSize>>>(srcMatrix.data(),
+                                                                            srcRowIndices.data(),
+                                                                            dstMatrix.data(),
+                                                                            dstRowIndices.data(),
+                                                                            naturalToReordered.data(),
+                                                                            numberOfRows);
 }
 
 template <class T, int blocksize>
 void
-copyMatDataToReorderedSplit(const T* srcMatrix,
-                            const int* srcRowIndices,
-                            const int* srcColumnIndices,
-                            T* dstLowerMatrix,
-                            int* dstLowerRowIndices,
-                            T* dstUpperMatrix,
-                            int* dstUpperRowIndices,
-                            T* dstDiag,
-                            int* naturalToReordered,
-                            size_t numberOfRows,
+copyMatDataToReorderedSplit(GpuView<const T> srcMatrix,
+                            GpuView<const int> srcRowIndices,
+                            GpuView<const int> srcColumnIndices,
+                            GpuView<T> dstLowerMatrix,
+                            GpuView<const int> dstLowerRowIndices,
+                            GpuView<T> dstUpperMatrix,
+                            GpuView<const int> dstUpperRowIndices,
+                            GpuView<T> dstDiag,
+                            GpuView<const int> naturalToReordered,
                             int thrBlockSize)
 {
+    const auto numberOfRows = naturalToReordered.size();
+    assertIsRowIndexArray(srcRowIndices, numberOfRows, "srcRowIndices");
+    assertIsRowIndexArray(dstLowerRowIndices, numberOfRows, "dstLowerRowIndices");
+    assertIsRowIndexArray(dstUpperRowIndices, numberOfRows, "dstUpperRowIndices");
+
     int threadBlockSize = ::Opm::gpuistl::detail::getCudaRecomendedThreadBlockSize(
         cuMoveDataToReorderedSplit<T, blocksize>, thrBlockSize);
     int nThreadBlocks = ::Opm::gpuistl::detail::getNumberOfBlocks(numberOfRows, threadBlockSize);
-    cuMoveDataToReorderedSplit<T, blocksize><<<nThreadBlocks, threadBlockSize>>>(srcMatrix,
-                                                                                 srcRowIndices,
-                                                                                 srcColumnIndices,
-                                                                                 dstLowerMatrix,
-                                                                                 dstLowerRowIndices,
-                                                                                 dstUpperMatrix,
-                                                                                 dstUpperRowIndices,
-                                                                                 dstDiag,
-                                                                                 naturalToReordered,
+    cuMoveDataToReorderedSplit<T, blocksize><<<nThreadBlocks, threadBlockSize>>>(srcMatrix.data(),
+                                                                                 srcRowIndices.data(),
+                                                                                 srcColumnIndices.data(),
+                                                                                 dstLowerMatrix.data(),
+                                                                                 dstLowerRowIndices.data(),
+                                                                                 dstUpperMatrix.data(),
+                                                                                 dstUpperRowIndices.data(),
+                                                                                 dstDiag.data(),
+                                                                                 naturalToReordered.data(),
                                                                                  numberOfRows);
 }
 
 #define INSTANTIATE_KERNEL_WRAPPERS_WITH_SCALAR_AND_BLOCKSIZE(T, blocksize)                                                                      \
-    template void copyMatDataToReordered<T, blocksize>(const T*, const int*, T*, int*, int*, size_t, int);                         \
-    template void copyMatDataToReorderedSplit<T, blocksize>(const T*, const int*, const int*, T*, int*, T*, int*, T*, int*, size_t, int);
+    template void copyMatDataToReordered<T, blocksize>(                                                                \
+        GpuView<const T>, GpuView<const int>, GpuView<T>, GpuView<const int>, GpuView<const int>, int);                \
+    template void copyMatDataToReorderedSplit<T, blocksize>(GpuView<const T>,                                          \
+                                                            GpuView<const int>,                                        \
+                                                            GpuView<const int>,                                        \
+                                                            GpuView<T>,                                                \
+                                                            GpuView<const int>,                                        \
+                                                            GpuView<T>,                                                \
+                                                            GpuView<const int>,                                        \
+                                                            GpuView<T>,                                                \
+                                                            GpuView<const int>,                                        \
+                                                            int);
 
 INSTANTIATE_KERNEL_WRAPPERS_WITH_SCALAR_AND_BLOCKSIZE(float, 1);
 INSTANTIATE_KERNEL_WRAPPERS_WITH_SCALAR_AND_BLOCKSIZE(float, 2);

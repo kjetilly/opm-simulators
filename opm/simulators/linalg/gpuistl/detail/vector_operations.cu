@@ -24,6 +24,7 @@
 #include <opm/simulators/linalg/gpuistl/detail/gpu_safe_call.hpp>
 #include <opm/simulators/linalg/gpuistl/detail/gpuThreadUtils.hpp>
 #include <opm/simulators/linalg/gpuistl/detail/vector_operations.hpp>
+#include <format>
 #include <stdexcept>
 namespace Opm::gpuistl::detail
 {
@@ -94,7 +95,7 @@ namespace
         }
     }
     template <class T>
-    __global__ void syncFromRecvBufKernel(T* a, T* buffer, size_t numberOfElements, const int* indices)
+    __global__ void syncFromRecvBufKernel(T* a, const T* buffer, size_t numberOfElements, const int* indices)
     {
         const auto globalIndex = blockDim.x * blockIdx.x + threadIdx.x;
 
@@ -102,111 +103,154 @@ namespace
             a[indices[globalIndex]] = buffer[globalIndex];
         }
     }
+
+    /// Throws if \p buffer is too small to hold one element per index in \p indices.
+    template <class T>
+    void assertBufferCanHoldIndices(const GpuView<T>& buffer, const GpuView<const int>& indices)
+    {
+        if (buffer.size() < indices.size()) {
+            OPM_THROW(std::invalid_argument,
+                      std::format("Buffer has {} elements, but {} indices were given.", buffer.size(), indices.size()));
+        }
+    }
 } // namespace
 
 template <class T>
 void
-setVectorValue(T* deviceData, size_t numberOfElements, const T& value)
+setVectorValue(GpuView<T> deviceData, const T& value)
 {
+    const auto numberOfElements = deviceData.size();
     int threadBlockSize = ::Opm::gpuistl::detail::getCudaRecomendedThreadBlockSize(setVectorValueKernel<T>);
     int nThreadBlocks = ::Opm::gpuistl::detail::getNumberOfBlocks(numberOfElements, threadBlockSize);
-    setVectorValueKernel<<<nThreadBlocks, threadBlockSize>>>(deviceData, numberOfElements, value);
+    setVectorValueKernel<<<nThreadBlocks, threadBlockSize>>>(deviceData.data(), numberOfElements, value);
 }
 
-template void setVectorValue(double*, size_t, const double&);
-template void setVectorValue(float*, size_t, const float&);
-template void setVectorValue(int*, size_t, const int&);
+template void setVectorValue(GpuView<double>, const double&);
+template void setVectorValue(GpuView<float>, const float&);
+template void setVectorValue(GpuView<int>, const int&);
 
 template <class T>
 void
-setZeroAtIndexSet(T* deviceData, size_t numberOfElements, const int* indices)
+setZeroAtIndexSet(GpuView<T> deviceData, GpuView<const int> indices)
 {
+    const auto numberOfElements = indices.size();
     int threadBlockSize = ::Opm::gpuistl::detail::getCudaRecomendedThreadBlockSize(setZeroAtIndexSetKernel<T>);
     int nThreadBlocks = ::Opm::gpuistl::detail::getNumberOfBlocks(numberOfElements, threadBlockSize);
-    setZeroAtIndexSetKernel<<<nThreadBlocks, threadBlockSize>>>(deviceData, numberOfElements, indices);
+    setZeroAtIndexSetKernel<<<nThreadBlocks, threadBlockSize>>>(deviceData.data(), numberOfElements, indices.data());
 }
-template void setZeroAtIndexSet(double*, size_t, const int*);
-template void setZeroAtIndexSet(float*, size_t, const int*);
-template void setZeroAtIndexSet(int*, size_t, const int*);
+template void setZeroAtIndexSet(GpuView<double>, GpuView<const int>);
+template void setZeroAtIndexSet(GpuView<float>, GpuView<const int>);
+template void setZeroAtIndexSet(GpuView<int>, GpuView<const int>);
 
 template <class T>
 T
 innerProductAtIndices(cublasHandle_t cublasHandle,
-                      const T* deviceA,
-                      const T* deviceB,
-                      T* buffer,
-                      size_t numberOfElements,
-                      const int* indices)
+                      GpuView<const T> deviceA,
+                      GpuView<const T> deviceB,
+                      GpuView<T> buffer,
+                      GpuView<const int> indices)
 {
+    assertBufferCanHoldIndices(buffer, indices);
+    const auto numberOfElements = indices.size();
     int threadBlockSize = ::Opm::gpuistl::detail::getCudaRecomendedThreadBlockSize(elementWiseMultiplyKernel<T>);
     int nThreadBlocks = ::Opm::gpuistl::detail::getNumberOfBlocks(numberOfElements, threadBlockSize);
-    elementWiseMultiplyKernel<<<nThreadBlocks, threadBlockSize>>>(deviceA, deviceB, buffer, numberOfElements, indices);
+    elementWiseMultiplyKernel<<<nThreadBlocks, threadBlockSize>>>(
+        deviceA.data(), deviceB.data(), buffer.data(), numberOfElements, indices.data());
 
     // TODO: [perf] Get rid of the allocation here.
     GpuVector<T> oneVector(numberOfElements);
     oneVector = 1.0;
     T result = 0.0;
-    OPM_CUBLAS_SAFE_CALL(cublasDot(cublasHandle, numberOfElements, oneVector.data(), 1, buffer, 1, &result));
+    OPM_CUBLAS_SAFE_CALL(cublasDot(cublasHandle, numberOfElements, oneVector.data(), 1, buffer.data(), 1, &result));
     return result;
 }
 
-template double innerProductAtIndices(cublasHandle_t, const double*, const double*, double* buffer, size_t, const int*);
-template float innerProductAtIndices(cublasHandle_t, const float*, const float*, float* buffer, size_t, const int*);
-template int innerProductAtIndices(cublasHandle_t, const int*, const int*, int* buffer, size_t, const int*);
+template double
+innerProductAtIndices(cublasHandle_t, GpuView<const double>, GpuView<const double>, GpuView<double>, GpuView<const int>);
+template float
+innerProductAtIndices(cublasHandle_t, GpuView<const float>, GpuView<const float>, GpuView<float>, GpuView<const int>);
+template int
+innerProductAtIndices(cublasHandle_t, GpuView<const int>, GpuView<const int>, GpuView<int>, GpuView<const int>);
 
 template <class T>
 void
-prepareSendBuf(const T* deviceA, T* buffer, size_t numberOfElements, const int* indices)
+prepareSendBuf(GpuView<const T> deviceA, GpuView<T> buffer, GpuView<const int> indices)
 {
+    assertBufferCanHoldIndices(buffer, indices);
+    const auto numberOfElements = indices.size();
     int threadBlockSize = ::Opm::gpuistl::detail::getCudaRecomendedThreadBlockSize(prepareSendBufKernel<T>);
     int nThreadBlocks = ::Opm::gpuistl::detail::getNumberOfBlocks(numberOfElements, threadBlockSize);
-    prepareSendBufKernel<<<nThreadBlocks, threadBlockSize>>>(deviceA, buffer, numberOfElements, indices);
+    prepareSendBufKernel<<<nThreadBlocks, threadBlockSize>>>(
+        deviceA.data(), buffer.data(), numberOfElements, indices.data());
     OPM_GPU_SAFE_CALL(cudaDeviceSynchronize()); // The buffers are prepared for MPI. Wait for them to finish.
 }
-template void prepareSendBuf(const double* deviceA, double* buffer, size_t numberOfElements, const int* indices);
-template void prepareSendBuf(const float* deviceA, float* buffer, size_t numberOfElements, const int* indices);
-template void prepareSendBuf(const int* deviceA, int* buffer, size_t numberOfElements, const int* indices);
+template void prepareSendBuf(GpuView<const double>, GpuView<double>, GpuView<const int>);
+template void prepareSendBuf(GpuView<const float>, GpuView<float>, GpuView<const int>);
+template void prepareSendBuf(GpuView<const int>, GpuView<int>, GpuView<const int>);
 
 template <class T>
 void
-syncFromRecvBuf(T* deviceA, T* buffer, size_t numberOfElements, const int* indices)
+syncFromRecvBuf(GpuView<T> deviceA, GpuView<const T> buffer, GpuView<const int> indices)
 {
+    assertBufferCanHoldIndices(buffer, indices);
+    const auto numberOfElements = indices.size();
     int threadBlockSize = ::Opm::gpuistl::detail::getCudaRecomendedThreadBlockSize(syncFromRecvBufKernel<T>);
     int nThreadBlocks = ::Opm::gpuistl::detail::getNumberOfBlocks(numberOfElements, threadBlockSize);
-    syncFromRecvBufKernel<<<nThreadBlocks, threadBlockSize>>>(deviceA, buffer, numberOfElements, indices);
+    syncFromRecvBufKernel<<<nThreadBlocks, threadBlockSize>>>(
+        deviceA.data(), buffer.data(), numberOfElements, indices.data());
     // cudaDeviceSynchronize(); // Not needed, I guess...
 }
-template void syncFromRecvBuf(double* deviceA, double* buffer, size_t numberOfElements, const int* indices);
-template void syncFromRecvBuf(float* deviceA, float* buffer, size_t numberOfElements, const int* indices);
-template void syncFromRecvBuf(int* deviceA, int* buffer, size_t numberOfElements, const int* indices);
+template void syncFromRecvBuf(GpuView<double>, GpuView<const double>, GpuView<const int>);
+template void syncFromRecvBuf(GpuView<float>, GpuView<const float>, GpuView<const int>);
+template void syncFromRecvBuf(GpuView<int>, GpuView<const int>, GpuView<const int>);
 
 template <class T>
 void
-weightedDiagMV(const T* squareBlockVector,
-               const size_t numberOfElements,
+weightedDiagMV(GpuView<const T> squareBlockVector,
                const size_t blocksize,
                T relaxationFactor,
-               const T* srcVec,
-               T* dstVec)
+               GpuView<const T> srcVec,
+               GpuView<T> dstVec)
 {
+    if (blocksize == 0 || srcVec.size() % blocksize != 0) {
+        OPM_THROW(std::invalid_argument,
+                  std::format("Source vector size {} is not a multiple of the blocksize {}.", srcVec.size(), blocksize));
+    }
+    const auto numberOfElements = srcVec.size() / blocksize;
+    if (dstVec.size() != srcVec.size()) {
+        OPM_THROW(std::invalid_argument,
+                  std::format("Destination vector has {} elements, but source vector has {}.",
+                              dstVec.size(),
+                              srcVec.size()));
+    }
+    if (squareBlockVector.size() != numberOfElements * blocksize * blocksize) {
+        OPM_THROW(std::invalid_argument,
+                  std::format("Block vector has {} elements, expected {} ({} blocks of size {}x{}).",
+                              squareBlockVector.size(),
+                              numberOfElements * blocksize * blocksize,
+                              numberOfElements,
+                              blocksize,
+                              blocksize));
+    }
+
     switch (blocksize) {
     case 1: {
         int threadBlockSize = ::Opm::gpuistl::detail::getCudaRecomendedThreadBlockSize(weightedDiagMV<T, 1>);
         int nThreadBlocks = ::Opm::gpuistl::detail::getNumberOfBlocks(numberOfElements, threadBlockSize);
-        weightedDiagMV<T, 1>
-            <<<nThreadBlocks, threadBlockSize>>>(squareBlockVector, numberOfElements, relaxationFactor, srcVec, dstVec);
+        weightedDiagMV<T, 1><<<nThreadBlocks, threadBlockSize>>>(
+            squareBlockVector.data(), numberOfElements, relaxationFactor, srcVec.data(), dstVec.data());
     } break;
     case 2: {
         int threadBlockSize = ::Opm::gpuistl::detail::getCudaRecomendedThreadBlockSize(weightedDiagMV<T, 2>);
         int nThreadBlocks = ::Opm::gpuistl::detail::getNumberOfBlocks(numberOfElements, threadBlockSize);
-        weightedDiagMV<T, 2>
-            <<<nThreadBlocks, threadBlockSize>>>(squareBlockVector, numberOfElements, relaxationFactor, srcVec, dstVec);
+        weightedDiagMV<T, 2><<<nThreadBlocks, threadBlockSize>>>(
+            squareBlockVector.data(), numberOfElements, relaxationFactor, srcVec.data(), dstVec.data());
     } break;
     case 3: {
         int threadBlockSize = ::Opm::gpuistl::detail::getCudaRecomendedThreadBlockSize(weightedDiagMV<T, 3>);
         int nThreadBlocks = ::Opm::gpuistl::detail::getNumberOfBlocks(numberOfElements, threadBlockSize);
-        weightedDiagMV<T, 3>
-            <<<nThreadBlocks, threadBlockSize>>>(squareBlockVector, numberOfElements, relaxationFactor, srcVec, dstVec);
+        weightedDiagMV<T, 3><<<nThreadBlocks, threadBlockSize>>>(
+            squareBlockVector.data(), numberOfElements, relaxationFactor, srcVec.data(), dstVec.data());
     } break;
     default:
         OPM_THROW(std::invalid_argument, "blockvector Hadamard product not implemented for blocksize>3");
@@ -214,7 +258,7 @@ weightedDiagMV(const T* squareBlockVector,
     }
 }
 
-template void weightedDiagMV(const double*, const size_t, const size_t, double, const double*, double*);
-template void weightedDiagMV(const float*, const size_t, const size_t, float, const float*, float*);
+template void weightedDiagMV(GpuView<const double>, const size_t, double, GpuView<const double>, GpuView<double>);
+template void weightedDiagMV(GpuView<const float>, const size_t, float, GpuView<const float>, GpuView<float>);
 
 } // namespace Opm::gpuistl::detail

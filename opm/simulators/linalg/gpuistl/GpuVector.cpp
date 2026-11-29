@@ -26,6 +26,8 @@
 #include <cuda_runtime.h>
 #include <fmt/format.h>
 
+#include <utility>
+
 namespace Opm::gpuistl
 {
 
@@ -52,7 +54,7 @@ GpuVector<T>&
 GpuVector<T>::operator=(T scalar)
 {
     assertHasElements();
-    detail::setVectorValue(data(), dim(), scalar);
+    detail::setVectorValue(make_view(*this), scalar);
     return *this;
 }
 
@@ -123,7 +125,7 @@ template <typename T>
 void
 GpuVector<T>::setZeroAtIndexSet(const GpuVector<int>& indexSet)
 {
-    detail::setZeroAtIndexSet(data(), indexSet.dim(), indexSet.data());
+    detail::setZeroAtIndexSet(make_view(*this), make_view(indexSet));
 }
 
 template <typename T>
@@ -204,7 +206,8 @@ template <typename T>
 T
 GpuVector<T>::dot(const GpuVector<T>& other, const GpuVector<int>& indexSet, GpuVector<T>& buffer) const
 {
-    return detail::innerProductAtIndices(m_cuBlasHandle.get(), data(), other.data(), buffer.data(), indexSet.dim(), indexSet.data());
+    return detail::innerProductAtIndices(
+        m_cuBlasHandle.get(), make_view(*this), make_view(other), make_view(buffer), make_view(indexSet));
 }
 
 template <typename T>
@@ -220,7 +223,8 @@ T
 GpuVector<T>::dot(const GpuVector<T>& other, const GpuVector<int>& indexSet) const
 {
     GpuVector<T> buffer(indexSet.dim());
-    return detail::innerProductAtIndices(m_cuBlasHandle.get(), data(), other.data(), buffer.data(), indexSet.dim(), indexSet.data());
+    return detail::innerProductAtIndices(
+        m_cuBlasHandle.get(), make_view(*this), make_view(other), make_view(buffer), make_view(indexSet));
 }
 
 template <typename T>
@@ -334,13 +338,13 @@ template <typename T>
 void
 GpuVector<T>::prepareSendBuf(GpuVector<T>& buffer, const GpuVector<int>& indexSet) const
 {
-    return detail::prepareSendBuf(data(), buffer.data(), indexSet.dim(), indexSet.data());
+    return detail::prepareSendBuf(make_view(*this), make_view(buffer), make_view(indexSet));
 }
 template <typename T>
 void
 GpuVector<T>::syncFromRecvBuf(GpuVector<T>& buffer, const GpuVector<int>& indexSet)
 {
-    return detail::syncFromRecvBuf(data(), buffer.data(), indexSet.dim(), indexSet.data());
+    return detail::syncFromRecvBuf(make_view(*this), make_view(std::as_const(buffer)), make_view(indexSet));
 }
 
 template class GpuVector<double>;

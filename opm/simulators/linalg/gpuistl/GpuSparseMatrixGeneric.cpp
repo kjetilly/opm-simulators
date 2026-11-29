@@ -19,6 +19,7 @@
 #include <config.h>
 
 #include <opm/simulators/linalg/gpuistl/GpuSparseMatrixGeneric.hpp>
+#include <opm/simulators/linalg/gpuistl/GpuSparseMatrixGeneric_impl.hpp>
 #include <opm/simulators/linalg/gpuistl/detail/cusparse_safe_call.hpp>
 #include <opm/simulators/linalg/gpuistl/detail/gpu_safe_call.hpp>
 #include <opm/simulators/linalg/gpuistl/detail/gpusparse_matrix_utilities.hpp>
@@ -193,53 +194,6 @@ template <class T>
 GpuSparseMatrixGeneric<T>::~GpuSparseMatrixGeneric()
 {
     // Matrix descriptor is automatically cleaned up by unique_ptr deleter
-}
-
-template <typename T>
-template <typename MatrixType>
-GpuSparseMatrixGeneric<T>
-GpuSparseMatrixGeneric<T>::fromMatrix(const MatrixType& matrix, bool copyNonZeroElementsDirectly)
-{
-    // TODO: Do we need this intermediate storage? Or this shuffling of data?
-    auto [columnIndices, rowIndices] = detail::extractSparsityPattern(matrix);
-
-    constexpr size_t blockSize = MatrixType::block_type::rows;
-    const size_t numberOfRows = matrix.N();
-    const size_t numberOfNonzeroBlocks = matrix.nonzeroes();
-
-    detail::validateMatrixConversion(matrix, columnIndices, rowIndices);
-
-    const T* nonZeroElements;
-    std::vector<T> nonZeroElementsData;
-
-    if (copyNonZeroElementsDirectly) {
-        nonZeroElements = detail::findFirstElementPointer<T>(matrix);
-        OPM_ERROR_IF(nonZeroElements == nullptr, "error converting DUNE matrix to CuSparse matrix");
-    } else {
-        nonZeroElementsData = detail::extractNonzeroValues<T>(matrix);
-        nonZeroElements = nonZeroElementsData.data();
-    }
-
-    return GpuSparseMatrixGeneric<T>(
-        nonZeroElements, rowIndices.data(), columnIndices.data(), numberOfNonzeroBlocks, blockSize, numberOfRows);
-}
-
-template <class T>
-template <class MatrixType>
-void
-GpuSparseMatrixGeneric<T>::updateNonzeroValues(const MatrixType& matrix, bool copyNonZeroElementsDirectly)
-{
-    // Validate matrix compatibility
-    detail::validateMatrixCompatibility(
-        nonzeroes(), blockSize(), N(), matrix.nonzeroes(), matrix[0][0].N(), matrix.N());
-
-    if (copyNonZeroElementsDirectly) {
-        const T* newNonZeroElements = static_cast<const T*>(&((matrix[0][0][0][0])));
-        m_nonZeroElements.copyFromHost(newNonZeroElements, nonzeroes() * blockSize() * blockSize());
-    } else {
-        auto nonZeroElementsData = detail::extractNonzeroValues<T>(matrix);
-        m_nonZeroElements.copyFromHost(nonZeroElementsData.data(), nonzeroes() * blockSize() * blockSize());
-    }
 }
 
 template <class T>
