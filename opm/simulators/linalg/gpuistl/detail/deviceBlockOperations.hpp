@@ -20,7 +20,6 @@
 #ifndef OPM_CUISTL_DEVICE_BLOCK_OPERATIONS_HPP
 #define OPM_CUISTL_DEVICE_BLOCK_OPERATIONS_HPP
 
-#include <config.h>
 #include <cuda_runtime.h>
 
 #include <cassert>

@@ -21,14 +21,21 @@
 
 #include <dune/istl/owneroverlapcopy.hh>
 
+#ifndef GPUISTL_STANDALONE
 #include <opm/simulators/linalg/FlowLinearSolverParameters.hpp>
+#endif
 #include <opm/simulators/linalg/gpuistl/GpuAwareMPISender.hpp>
 #include <opm/simulators/linalg/gpuistl/GpuObliviousMPISender.hpp>
 #include <opm/simulators/linalg/gpuistl/GpuVector.hpp>
 
+#include <opm/common/ErrorMacros.hpp>
+
+#include <fmt/format.h>
+
 #include <mpi.h>
 
 #include <memory>
+#include <stdexcept>
 
 #ifdef OPEN_MPI
 #if OPEN_MPI
@@ -94,13 +101,19 @@ private:
     std::shared_ptr<GPUSender<field_type, OwnerOverlapCopyCommunicationType>> m_sender;
 };
 
+/**
+ * @brief makeGpuOwnerOverlapCopy creates a GpuOwnerOverlapCopy from a CPU OwnerOverlapCopy
+ * @param cpuOwnerOverlapCopy the CPU communication object
+ * @param useGPUAwareMPI if true, communicate GPU buffers directly through (GPU aware) MPI
+ * @param verifyGPUAwareMPI if true, check that the MPI implementation is GPU aware
+ *        (only used if useGPUAwareMPI is true)
+ */
 template <class field_type, int block_size, class OwnerOverlapCopyCommunicationType>
 std::shared_ptr<GpuOwnerOverlapCopy<field_type, OwnerOverlapCopyCommunicationType>>
-makeGpuOwnerOverlapCopy(const OwnerOverlapCopyCommunicationType& cpuOwnerOverlapCopy)
+makeGpuOwnerOverlapCopy(const OwnerOverlapCopyCommunicationType& cpuOwnerOverlapCopy,
+                        bool useGPUAwareMPI,
+                        bool verifyGPUAwareMPI)
 {
-
-    const auto useGPUAwareMPI = Opm::Parameters::Get<Opm::Parameters::GpuAwareMpi>();
-    const auto verifyGPUAwareMPI = Opm::Parameters::Get<Opm::Parameters::VerifyGpuAwareMpi>();
     std::shared_ptr<Opm::gpuistl::GPUSender<field_type, OwnerOverlapCopyCommunicationType>> gpuComm;
 
     if (useGPUAwareMPI) {
@@ -146,6 +159,28 @@ makeGpuOwnerOverlapCopy(const OwnerOverlapCopyCommunicationType& cpuOwnerOverlap
     using CudaCommunication = GpuOwnerOverlapCopy<field_type, OwnerOverlapCopyCommunicationType>;
 
     return std::make_shared<CudaCommunication>(gpuComm);
+}
+
+/**
+ * @brief makeGpuOwnerOverlapCopy creates a GpuOwnerOverlapCopy from a CPU OwnerOverlapCopy,
+ *        using the run-time parameters GpuAwareMpi and VerifyGpuAwareMpi.
+ *
+ * @note When gpuistl is built as a standalone library (GPUISTL_STANDALONE), the run-time
+ *       parameter system is not available, and GPU oblivious MPI communication is used.
+ *       Use the overload taking explicit flags to enable GPU aware MPI.
+ */
+template <class field_type, int block_size, class OwnerOverlapCopyCommunicationType>
+std::shared_ptr<GpuOwnerOverlapCopy<field_type, OwnerOverlapCopyCommunicationType>>
+makeGpuOwnerOverlapCopy(const OwnerOverlapCopyCommunicationType& cpuOwnerOverlapCopy)
+{
+#ifdef GPUISTL_STANDALONE
+    return makeGpuOwnerOverlapCopy<field_type, block_size>(cpuOwnerOverlapCopy, false, false);
+#else
+    return makeGpuOwnerOverlapCopy<field_type, block_size>(
+        cpuOwnerOverlapCopy,
+        Opm::Parameters::Get<Opm::Parameters::GpuAwareMpi>(),
+        Opm::Parameters::Get<Opm::Parameters::VerifyGpuAwareMpi>());
+#endif
 }
 } // namespace Opm::gpuistl
 

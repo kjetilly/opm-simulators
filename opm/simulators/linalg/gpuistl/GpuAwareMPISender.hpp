@@ -21,13 +21,18 @@
 
 #include <dune/istl/owneroverlapcopy.hh>
 
-#include <opm/simulators/linalg/FlowLinearSolverParameters.hpp>
+#include <opm/common/ErrorMacros.hpp>
 #include <opm/simulators/linalg/gpuistl/GpuSender.hpp>
 #include <opm/simulators/linalg/gpuistl/GpuVector.hpp>
 
+#include <fmt/format.h>
+
 #include <mpi.h>
 
+#include <map>
 #include <memory>
+#include <stdexcept>
+#include <utility>
 #include <vector>
 
 namespace Opm::gpuistl

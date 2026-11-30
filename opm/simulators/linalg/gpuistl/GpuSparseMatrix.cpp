@@ -19,6 +19,7 @@
 #include <config.h>
 
 #include <opm/simulators/linalg/gpuistl/GpuSparseMatrix.hpp>
+#include <opm/simulators/linalg/gpuistl/GpuSparseMatrix_impl.hpp>
 #include <opm/simulators/linalg/gpuistl/GpuSparseMatrixGeneric.hpp>
 #include <opm/simulators/linalg/gpuistl/detail/gpu_constants.hpp>
 #include <opm/simulators/linalg/gpuistl/detail/cusparse_safe_call.hpp>
@@ -107,64 +108,6 @@ template <class T>
 GpuSparseMatrix<T>::~GpuSparseMatrix()
 {
     // empty
-}
-
-template <typename T>
-template <typename MatrixType>
-GpuSparseMatrix<T>
-GpuSparseMatrix<T>::fromMatrix(const MatrixType& matrix, bool copyNonZeroElementsDirectly)
-{
-    // TODO: Do we need this intermediate storage? Or this shuffling of data?
-    auto [columnIndices, rowIndices] = detail::extractSparsityPattern(matrix);
-
-    constexpr size_t blockSize = MatrixType::block_type::rows;
-    const size_t numberOfRows = matrix.N();
-    const size_t numberOfNonzeroBlocks = matrix.nonzeroes();
-
-    detail::validateMatrixConversion(matrix, columnIndices, rowIndices);
-
-    if (copyNonZeroElementsDirectly) {
-        // Find pointer to first element for direct copying
-        T* nonZeroElementsTmp = detail::findFirstElementPointer<T>(matrix);
-        OPM_ERROR_IF(!nonZeroElementsTmp, "error converting DUNE matrix to CuSparse matrix");
-
-        const T* nonZeroElements = nonZeroElementsTmp;
-        return GpuSparseMatrix<T>(
-            nonZeroElements, rowIndices.data(), columnIndices.data(), numberOfNonzeroBlocks, blockSize, numberOfRows);
-    } else {
-        auto nonZeroElementData = detail::extractNonzeroValues<T>(matrix);
-        return GpuSparseMatrix<T>(nonZeroElementData.data(),
-                                 rowIndices.data(),
-                                 columnIndices.data(),
-                                 numberOfNonzeroBlocks,
-                                 blockSize,
-                                 numberOfRows);
-    }
-}
-
-template <class T>
-template <class MatrixType>
-void
-GpuSparseMatrix<T>::updateNonzeroValues(const MatrixType& matrix, bool copyNonZeroElementsDirectly)
-{
-    detail::validateMatrixCompatibility(nonzeroes(), blockSize(), N(),
-                                       matrix.nonzeroes(), matrix[0][0].N(), matrix.N());
-
-    // For blockSize == 1, use GpuSparseMatrixGeneric
-    if (m_genericMatrixForBlockSize1) {
-        m_genericMatrixForBlockSize1->updateNonzeroValues(matrix, copyNonZeroElementsDirectly);
-        return;
-    }
-
-    if (!copyNonZeroElementsDirectly) {
-        auto nonZeroElementsData = detail::extractNonzeroValues<T>(matrix);
-        m_nonZeroElements.copyFromHost(nonZeroElementsData.data(), nonzeroes() * blockSize() * blockSize());
-
-    } else {
-        const T* newNonZeroElements = static_cast<const T*>(&((matrix[0][0][0][0])));
-        // copy from host to device using default stream and asynchronous transfer
-        m_nonZeroElements.copyFromHostAsync(newNonZeroElements, nonzeroes() * blockSize() * blockSize());
-    }
 }
 
 template <class T>

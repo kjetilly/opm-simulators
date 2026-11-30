@@ -21,7 +21,6 @@
 
 #include <dune/istl/owneroverlapcopy.hh>
 
-#include <opm/simulators/linalg/FlowLinearSolverParameters.hpp>
 #include <opm/simulators/linalg/gpuistl/GpuSender.hpp>
 #include <opm/simulators/linalg/gpuistl/GpuVector.hpp>
 
